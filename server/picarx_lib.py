@@ -1,0 +1,65 @@
+# server/picarx_lib.py
+import os
+import ctypes
+from ctypes import c_int, c_float
+
+_LIB_PATH = os.path.join(os.path.dirname(__file__), "..", "libpicarx.so")
+_LIB_PATH = os.path.abspath(_LIB_PATH)
+
+class Picarx:
+    def __init__(self):
+        self.lib = ctypes.CDLL(_LIB_PATH)
+
+        # int control_init(void);
+        self.lib.control_init.argtypes = []
+        self.lib.control_init.restype = c_int
+
+        # void control_close(void);
+        self.lib.control_close.argtypes = []
+        self.lib.control_close.restype = None
+
+        # void control_stop(void);
+        self.lib.control_stop.argtypes = []
+        self.lib.control_stop.restype = None
+
+        # void control_drive(float);
+        self.lib.control_drive.argtypes = [c_float]
+        self.lib.control_drive.restype = None
+
+        # void control_steer(float);
+        self.lib.control_steer.argtypes = [c_float]
+        self.lib.control_steer.restype = None
+
+        # void control_cam_pan(float);
+        self.lib.control_cam_pan.argtypes = [c_float]
+        self.lib.control_cam_pan.restype = None
+
+        # void control_cam_tilt(float);
+        self.lib.control_cam_tilt.argtypes = [c_float]
+        self.lib.control_cam_tilt.restype = None
+
+        rc = self.lib.control_init()
+        if rc != 0:
+            raise RuntimeError(f"control_init failed rc={rc}")
+
+    def drive(self, speed: float) -> None:
+        self.lib.control_drive(float(speed))
+
+    def steer(self, angle: float) -> None:
+        self.lib.control_steer(float(angle))
+
+    def cam_pan(self, pan: float) -> None:
+        self.lib.control_cam_pan(float(pan))
+
+    def cam_tilt(self, tilt: float) -> None:
+        self.lib.control_cam_tilt(float(tilt))
+
+    def cam(self, pan: float, tilt: float) -> None:
+        self.cam_pan(pan)
+        self.cam_tilt(tilt)
+
+    def stop(self) -> None:
+        self.lib.control_stop()
+
+    def close(self) -> None:
+        self.lib.control_close()

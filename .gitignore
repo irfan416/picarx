@@ -1,0 +1,18 @@
+#Python
+.venv/
+--pycache__/
+*.pyc
+
+#Node/react
+node_modules/
+dist/
+
+#Build artifacts
+*.o
+*.so
+picarx
+picarx_ctrl
+
+#Editor/OS
+.vscode/
+.DS_Store
