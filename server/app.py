@@ -14,7 +14,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocke
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from server.camera import Camera
 from server.picarx_lib import Picarx
+from server.telemetry import Monitor
 
 # Clients must present this token to move the robot. Without it, nothing moves.
 API_TOKEN = os.environ.get("PICARX_API_TOKEN", "")
@@ -22,9 +24,13 @@ API_TOKEN = os.environ.get("PICARX_API_TOKEN", "")
 DEADMAN_TIMEOUT_S = 0.6     # stop if no drive command renews within this time
 MAX_DRIVE_DURATION_S = 5.0  # longest single HTTP drive command
 AUTH_TIMEOUT_S = 5.0        # time a WebSocket client has to send its token
+STOP_DISTANCE_CM = float(os.environ.get("PICARX_STOP_CM", "25"))  # no forward drive closer than this
 
 # --- Robot singleton ---
 robot = Picarx()
+monitor = Monitor(robot, STOP_DISTANCE_CM)
+camera = Camera()
+_command = {"drive": 0.0, "steer": 0.0}   # what the motors and wheels were last told
 
 # --- motor watchdog ---
 _motor_lock = threading.Lock()
@@ -34,20 +40,34 @@ def _stop_locked():
     global _stop_at
     _stop_at = time.monotonic()  # if the stop fails, the watchdog retries it
     robot.stop()
+    _command["drive"] = 0.0
     _stop_at = None
 
 def _stop():
     with _motor_lock:
         _stop_locked()
 
-def _drive(speed: float, duration: float):
+def _drive(speed: float, duration: float) -> bool:
+    """Returns True if an obstacle blocked the command."""
     global _stop_at
     with _motor_lock:
-        if speed == 0:
+        blocked = speed > 0 and monitor.obstacle()
+        if speed == 0 or blocked:
             _stop_locked()
-            return
+            return blocked
         _stop_at = time.monotonic() + duration  # arm before moving
         robot.drive(speed)
+        _command["drive"] = speed
+        return False
+
+def _stop_forward():
+    with _motor_lock:
+        if _command["drive"] > 0:
+            _stop_locked()
+
+def _steer(angle: float):
+    robot.steer(angle)
+    _command["steer"] = angle
 
 def _watchdog_tick():
     with _motor_lock:
@@ -72,9 +92,11 @@ if hasattr(signal, "SIGHUP") and threading.current_thread() is threading.main_th
 async def lifespan(app: FastAPI):
     if not API_TOKEN:
         print("WARNING: PICARX_API_TOKEN is not set; movement commands are refused", flush=True)
+    monitor.start(_stop_forward, lambda: dict(_command))
     try:
         yield
     finally:
+        monitor.stop()
         try:
             _stop()
         finally:
@@ -138,12 +160,12 @@ def root():
 def drive(cmd: DriveCmd):
     if _controller_ws is not None:
         raise HTTPException(409, "Robot already controlled by another client")
-    _drive(cmd.speed, cmd.duration)
-    return {"ok": True}
+    blocked = _drive(cmd.speed, cmd.duration)
+    return {"ok": True, "blocked": blocked}
 
 @app.post("/steer", dependencies=[Depends(require_token)])
 def steer(cmd: SteerCmd):
-    robot.steer(cmd.angle)
+    _steer(cmd.angle)
     return {"ok": True}
 
 @app.post("/cam", dependencies=[Depends(require_token)])
@@ -210,11 +232,10 @@ async def ws_control(ws: WebSocket):
     try:
         await ws.send_json({"ok": True, "msg": "control granted"})
 
+        last = None
         while True:
             msg = await ws.receive_json()
 
-            # LOG WHAT REACT IS SENDING (this is key)
-            print("WS RX:", msg, flush=True)
 
             # Accept either:
             #   {"drive":..., "steer":...}
@@ -233,19 +254,22 @@ async def ws_control(ws: WebSocket):
             pan_v = None if pan_v is None else _finite(pan_v)
             tilt_v = None if tilt_v is None else _finite(tilt_v)
 
-            # LOG parsed command
-            print(f"CMD drive={drive_v:.1f} steer={steer_v:.1f} pan={pan_v} tilt={tilt_v}", flush=True)
 
             # apply
-            robot.steer(steer_v)
-            _drive(drive_v, DEADMAN_TIMEOUT_S)
+            # Log changes only: the page sends 20 messages a second
+            if (drive_v, steer_v) != last:
+                last = (drive_v, steer_v)
+                print(f"CMD drive={drive_v:.1f} steer={steer_v:.1f}", flush=True)
+
+            _steer(steer_v)
+            blocked = _drive(drive_v, DEADMAN_TIMEOUT_S)
 
             if pan_v is not None:
                 robot.cam_pan(pan_v)
             if tilt_v is not None:
                 robot.cam_tilt(tilt_v)
 
-            await ws.send_json({"ok": True})
+            await ws.send_json({"ok": True, "blocked": blocked})
 
     except WebSocketDisconnect:
         print("WS: client disconnected", flush=True)
@@ -268,3 +292,38 @@ async def ws_control(ws: WebSocket):
             await ws.close()
         except Exception:
             pass
+
+# ---------------- Dashboard stream (read only) ----------------
+# First message {"token": "..."}. The server then sends JSON readings as text
+# messages and camera frames as binary JPEG messages. Nothing can be moved here.
+
+@app.websocket("/ws/view")
+async def ws_view(ws: WebSocket):
+    await ws.accept()
+    try:
+        hello = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT_S)
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        hello = None
+    if not (isinstance(hello, dict) and _token_ok(hello.get("token"))):
+        await _reject(ws, "invalid token")
+        return
+
+    camera.open()
+    try:
+        sent, tick = 0, 0
+        while True:
+            seq, frame = camera.latest()
+            if frame is not None and seq != sent:
+                sent = seq
+                await ws.send_bytes(frame)
+            if tick % 2 == 0:
+                await ws.send_json({"ok": True, **monitor.values, **_command,
+                                    "stop_cm": STOP_DISTANCE_CM, "obstacle": monitor.obstacle()})
+            tick += 1
+            await asyncio.sleep(0.1)
+    except Exception:
+        pass  # the viewer went away
+    finally:
+        camera.close()

@@ -38,8 +38,8 @@ Done when: one dashboard answers "is the car healthy?"
 - [ ] Tune it using the recorded data
 
 ## 6. See what the car sees
-- [ ] Live camera view on the web page (OV5647, detected)
-- [ ] Show the distance ahead next to the video
+- [x] Live camera view on the web page (built, not yet run live)
+- [x] Show the distance ahead next to the video (built, not yet run live)
 
 ## 7. Recognise things
 - [ ] Run a ready-made object detection model on the Pi and draw boxes on the video

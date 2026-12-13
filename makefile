@@ -18,7 +18,7 @@ $(OUT): src/main.c src/safety.c $(SRC_COMMON)
 $(CTL): src/picarx_ctl.c src/safety.c $(SRC_COMMON)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
-$(SO): $(SRC_COMMON)
+$(SO): $(SRC_COMMON) src/sensors.c
 	$(CC) $(CFLAGS) -shared -o $@ $^ $(LDFLAGS)
 
 build/picarx_ctl_fake: src/picarx_ctl.c src/safety.c $(SRC_FAKE)
@@ -29,8 +29,13 @@ build/test_control: tests/test_control.c $(SRC_FAKE)
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $^ -lm
 
-test: build/test_control build/picarx_ctl_fake
+build/test_sensors: tests/test_sensors.c src/sensors.c
+	mkdir -p build
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+test: build/test_control build/picarx_ctl_fake build/test_sensors
 	./build/test_control
+	./build/test_sensors
 
 clean:
 	rm -f $(OUT) $(CTL) $(SO)

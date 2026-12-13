@@ -65,3 +65,19 @@ class Picarx:
 
     def close(self) -> None:
         self.lib.control_close()
+
+    # --- sensors (no movement) ---
+    def _sensor(self, name: str):
+        read = getattr(self.lib, name)
+        read.argtypes = []
+        read.restype = ctypes.c_double
+        value = read()
+        return None if value < 0 else value
+
+    def distance(self):
+        """Ultrasonic distance in cm, or None."""
+        return self._sensor("sensor_distance_cm")
+
+    def battery(self):
+        """Battery voltage, or None."""
+        return self._sensor("sensor_battery_v")

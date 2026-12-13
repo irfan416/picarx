@@ -1,6 +1,6 @@
 # P-0019: Server logs every joystick message
 
-- **Status:** Open
+- **Status:** Fixed, not verified on the car
 - **Area:** Observability
 - **Found:** 2026-12-13, first web joystick test
 
@@ -12,7 +12,7 @@ earlier events are pushed out of view.
 `server/app.py` prints two lines for every message, at 20 messages a second.
 
 ## Fix
-Pending: log only when the command changes, plus connects, stops and errors.
+The server now prints only when the command changes.
 
 ## Verification
 Pending.

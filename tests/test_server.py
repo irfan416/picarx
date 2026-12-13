@@ -25,6 +25,8 @@ class FakeRobot:
     def steer(self, angle): pass
     def cam_pan(self, pan): pass
     def cam_tilt(self, tilt): pass
+    def distance(self): return None
+    def battery(self): return None
     def close(self): pass
 
 

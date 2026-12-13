@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
+import Dashboard from "./Dashboard.jsx";
 
 // Defaults to the machine serving this page; override with VITE_WS_URL
 const WS_URL =
@@ -223,6 +224,8 @@ export default function App() {
       <p style={{ marginTop: 16, opacity: 0.8 }}>
         Tip: if you disconnect or your phone sleeps, the robot auto-stops (deadman).
       </p>
+
+      <Dashboard token={token} />
     </div>
   );
 }
