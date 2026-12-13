@@ -1,63 +1,126 @@
 from __future__ import annotations
 
-import time
+import asyncio
+import hmac
+import math
+import os
+import signal
 import threading
+import time
+from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from server.picarx_lib import Picarx
 
-app = FastAPI(title="PiCar-X API")
+# Clients must present this token to move the robot. Without it, nothing moves.
+API_TOKEN = os.environ.get("PICARX_API_TOKEN", "")
+
+DEADMAN_TIMEOUT_S = 0.6     # stop if no drive command renews within this time
+MAX_DRIVE_DURATION_S = 5.0  # longest single HTTP drive command
+AUTH_TIMEOUT_S = 5.0        # time a WebSocket client has to send its token
+
+# --- Robot singleton ---
+robot = Picarx()
+
+# --- motor watchdog ---
+_motor_lock = threading.Lock()
+_stop_at: Optional[float] = None  # monotonic time when the motors must stop
+
+def _stop_locked():
+    global _stop_at
+    _stop_at = time.monotonic()  # if the stop fails, the watchdog retries it
+    robot.stop()
+    _stop_at = None
+
+def _stop():
+    with _motor_lock:
+        _stop_locked()
+
+def _drive(speed: float, duration: float):
+    global _stop_at
+    with _motor_lock:
+        if speed == 0:
+            _stop_locked()
+            return
+        _stop_at = time.monotonic() + duration  # arm before moving
+        robot.drive(speed)
+
+def _watchdog_tick():
+    with _motor_lock:
+        if _stop_at is not None and time.monotonic() >= _stop_at:
+            _stop_locked()
+
+def _watchdog_loop():
+    while True:
+        time.sleep(0.1)
+        try:
+            _watchdog_tick()
+        except Exception as e:
+            print("WATCHDOG: stop failed:", repr(e), flush=True)
+
+threading.Thread(target=_watchdog_loop, daemon=True).start()
+
+# A dropped SSH session sends SIGHUP; treat it as a normal shutdown
+if hasattr(signal, "SIGHUP") and threading.current_thread() is threading.main_thread():
+    signal.signal(signal.SIGHUP, lambda *_: signal.raise_signal(signal.SIGTERM))
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if not API_TOKEN:
+        print("WARNING: PICARX_API_TOKEN is not set; movement commands are refused", flush=True)
+    try:
+        yield
+    finally:
+        try:
+            _stop()
+        finally:
+            robot.close()
+
+app = FastAPI(title="PiCar-X API", lifespan=lifespan)
 
 # --- CORS (React dev server) ---
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
-        "http://192.168.2.132:5173",
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# --- Robot singleton ---
-robot = Picarx()
-
-# --- single-client control + deadman ---
-_lock = threading.Lock()
+# --- authentication ---
+_controller_lock = threading.Lock()
 _controller_ws: Optional[WebSocket] = None
-_last_cmd_time = 0.0
-DEADMAN_TIMEOUT_S = 0.6  # stop if no cmd within this time
 
-def _deadman_loop():
-    global _last_cmd_time
-    while True:
-        time.sleep(0.1)
-        if _controller_ws is None:
-            continue
-        if time.time() - _last_cmd_time > DEADMAN_TIMEOUT_S:
-            try:
-                robot.stop()
-            except Exception:
-                pass
+def _token_ok(token) -> bool:
+    if not API_TOKEN or not isinstance(token, str):
+        return False
+    return hmac.compare_digest(token.encode(), API_TOKEN.encode())
 
-threading.Thread(target=_deadman_loop, daemon=True).start()
+def require_token(authorization: str = Header("")):
+    if not API_TOKEN:
+        raise HTTPException(503, "PICARX_API_TOKEN is not set on the server")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not _token_ok(token):
+        raise HTTPException(401, "missing or invalid token")
 
 # ---------------- HTTP API ----------------
 
 class DriveCmd(BaseModel):
-    speed: float  # -100..100
+    speed: float = Field(allow_inf_nan=False)  # -100..100
+    duration: float = Field(DEADMAN_TIMEOUT_S, gt=0, le=MAX_DRIVE_DURATION_S, allow_inf_nan=False)
 
 class SteerCmd(BaseModel):
-    angle: float  # degrees
+    angle: float = Field(allow_inf_nan=False)  # degrees
 
 class CamCmd(BaseModel):
-    pan: float
-    tilt: float
+    pan: float = Field(allow_inf_nan=False)
+    tilt: float = Field(allow_inf_nan=False)
 
 @app.get("/")
 def root():
@@ -71,30 +134,33 @@ def root():
         },
     }
 
-@app.post("/drive")
+@app.post("/drive", dependencies=[Depends(require_token)])
 def drive(cmd: DriveCmd):
-    robot.drive(cmd.speed)
+    if _controller_ws is not None:
+        raise HTTPException(409, "Robot already controlled by another client")
+    _drive(cmd.speed, cmd.duration)
     return {"ok": True}
 
-@app.post("/steer")
+@app.post("/steer", dependencies=[Depends(require_token)])
 def steer(cmd: SteerCmd):
     robot.steer(cmd.angle)
     return {"ok": True}
 
-@app.post("/cam")
+@app.post("/cam", dependencies=[Depends(require_token)])
 def cam(cmd: CamCmd):
     # your wrapper uses cam_pan/cam_tilt (NOT robot.cam)
     robot.cam_pan(cmd.pan)
     robot.cam_tilt(cmd.tilt)
     return {"ok": True}
 
+# No token on purpose: anyone may stop the robot
 @app.post("/stop")
 def stop():
-    robot.stop()
+    _stop()
     return {"ok": True}
 
 # ---------------- WebSocket API ----------------
-# Expects messages like:
+# The first message must be {"token": "..."}. After "control granted":
 #   {"drive": 40, "steer": -10}
 # Optionally:
 #   {"drive": 40, "steer": -10, "pan": 0, "tilt": 0}
@@ -105,27 +171,47 @@ def stop():
 # It will ACK each message with {"ok": true}
 # and will auto-stop on disconnect or deadman timeout.
 
+def _finite(value) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {value!r}")
+    return number
+
+async def _reject(ws: WebSocket, error: str):
+    await ws.send_json({"ok": False, "error": error})
+    await ws.close(code=1008)
+
 @app.websocket("/ws")
 async def ws_control(ws: WebSocket):
-    global _controller_ws, _last_cmd_time
+    global _controller_ws
 
     await ws.accept()
 
-    # Claim exclusive control
-    with _lock:
-        if _controller_ws is not None:
-            await ws.send_json({"ok": False, "error": "Robot already controlled by another client"})
-            await ws.close(code=1008)
-            return
-        _controller_ws = ws
-        _last_cmd_time = time.time()
+    # Authenticate before the client can claim control
+    try:
+        hello = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT_S)
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        hello = None
+    if not (isinstance(hello, dict) and _token_ok(hello.get("token"))):
+        await _reject(ws, "invalid token")
+        return
 
-    await ws.send_json({"ok": True, "msg": "control granted"})
+    # Claim exclusive control
+    with _controller_lock:
+        busy = _controller_ws is not None
+        if not busy:
+            _controller_ws = ws
+    if busy:
+        await _reject(ws, "Robot already controlled by another client")
+        return
 
     try:
+        await ws.send_json({"ok": True, "msg": "control granted"})
+
         while True:
             msg = await ws.receive_json()
-            _last_cmd_time = time.time()
 
             # LOG WHAT REACT IS SENDING (this is key)
             print("WS RX:", msg, flush=True)
@@ -139,22 +225,25 @@ async def ws_control(ws: WebSocket):
             else:
                 payload = msg
 
-            drive_v = float(payload.get("drive", 0.0))
-            steer_v = float(payload.get("steer", 0.0))
+            # Validate everything before moving anything
+            drive_v = _finite(payload.get("drive", 0.0))
+            steer_v = _finite(payload.get("steer", 0.0))
             pan_v = payload.get("pan", None)
             tilt_v = payload.get("tilt", None)
+            pan_v = None if pan_v is None else _finite(pan_v)
+            tilt_v = None if tilt_v is None else _finite(tilt_v)
 
             # LOG parsed command
             print(f"CMD drive={drive_v:.1f} steer={steer_v:.1f} pan={pan_v} tilt={tilt_v}", flush=True)
 
             # apply
             robot.steer(steer_v)
-            robot.drive(drive_v)
+            _drive(drive_v, DEADMAN_TIMEOUT_S)
 
             if pan_v is not None:
-                robot.cam_pan(float(pan_v))
+                robot.cam_pan(pan_v)
             if tilt_v is not None:
-                robot.cam_tilt(float(tilt_v))
+                robot.cam_tilt(tilt_v)
 
             await ws.send_json({"ok": True})
 
@@ -167,14 +256,14 @@ async def ws_control(ws: WebSocket):
         except Exception:
             pass
     finally:
-        # Release control + safety stop
-        with _lock:
+        # Safety stop + release control
+        try:
+            _stop()
+        except Exception as e:
+            print("WS: stop failed, watchdog will retry:", repr(e), flush=True)
+        with _controller_lock:
             if _controller_ws is ws:
                 _controller_ws = None
-        try:
-            robot.stop()
-        except Exception:
-            pass
         try:
             await ws.close()
         except Exception:

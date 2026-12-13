@@ -7,16 +7,33 @@ OUT=picarx
 CTL=picarx_ctl
 SO=libpicarx.so
 
+# Tests replace I2C and GPIO with fakes, so they never touch the hardware
+SRC_FAKE=$(filter-out src/i2c.c,$(SRC_COMMON)) tests/fake_hw.c
+
 all: $(OUT) $(CTL) $(SO)
 
-$(OUT): src/main.c $(SRC_COMMON)
+$(OUT): src/main.c src/safety.c $(SRC_COMMON)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
-$(CTL): src/picarx_ctl.c $(SRC_COMMON)
+$(CTL): src/picarx_ctl.c src/safety.c $(SRC_COMMON)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 $(SO): $(SRC_COMMON)
 	$(CC) $(CFLAGS) -shared -o $@ $^ $(LDFLAGS)
 
+build/picarx_ctl_fake: src/picarx_ctl.c src/safety.c $(SRC_FAKE)
+	mkdir -p build
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+build/test_control: tests/test_control.c $(SRC_FAKE)
+	mkdir -p build
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+test: build/test_control build/picarx_ctl_fake
+	./build/test_control
+
 clean:
 	rm -f $(OUT) $(CTL) $(SO)
+	rm -rf build
+
+.PHONY: all test clean

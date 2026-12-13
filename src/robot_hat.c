@@ -20,14 +20,3 @@ void robot_hat_close(robot_hat_t *hat) {
         hat->fd = -1;
     }
 }
-
-/*
- * IMPORTANT:
- * We don't yet know SunFounder's exact command bytes for "stop".
- * So for now, estop is a placeholder that we’ll implement once we confirm the protocol.
- */
-int robot_hat_estop(robot_hat_t *hat) {
-    (void)hat;
-    printf("E-STOP placeholder (protocol not wired yet)\n");
-    return 0;
-}

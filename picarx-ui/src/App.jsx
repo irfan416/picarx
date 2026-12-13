@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 
-const WS_URL = `ws://192.168.2.132:8000/ws`;
+// Defaults to the machine serving this page; override with VITE_WS_URL
+const WS_URL =
+  import.meta.env.VITE_WS_URL || `ws://${window.location.hostname}:8000/ws`;
 
 function clamp(x, lo, hi) {
   return Math.max(lo, Math.min(hi, x));
@@ -15,6 +17,7 @@ export default function App() {
   const [drive, setDrive] = useState(0); // -100..100
   const [steer, setSteer] = useState(0); // -30..30
   const [connected, setConnected] = useState(false);
+  const [token, setToken] = useState(""); // kept in memory only
 
   // ✅ refs that ALWAYS contain latest values (fixes stale closure)
   const driveRef = useRef(0);
@@ -55,7 +58,9 @@ export default function App() {
   }
 
   function connect() {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+    // also ignore clicks while a connection is still opening
+    const state = wsRef.current?.readyState;
+    if (state === WebSocket.CONNECTING || state === WebSocket.OPEN) return;
 
     setStatus("connecting...");
     const ws = new WebSocket(WS_URL);
@@ -63,12 +68,14 @@ export default function App() {
 
     ws.onopen = () => {
       console.log("WS open");
+      ws.send(JSON.stringify({ token }));
       setStatus("connected (waiting for control...)");
     };
 
     ws.onclose = (e) => {
       console.log("WS close:", e.code, e.reason);
-      setStatus("disconnected");
+      if (wsRef.current !== ws) return; // an older socket, already replaced
+      setStatus((s) => (s.startsWith("error:") ? s : "disconnected"));
       setConnected(false);
       stopSending();
       wsRef.current = null;
@@ -151,6 +158,12 @@ export default function App() {
       <h2>PicarX Controller</h2>
 
       <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <input
+          type="password"
+          placeholder="API token"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+        />
         <button onClick={connect}>Connect</button>
         <button onClick={disconnect}>Disconnect</button>
         <button onClick={() => { setDrive(0); setSteer(0); setJoy({ x: 0, y: 0, active: false }); }}>

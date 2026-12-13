@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <gpiod.h>
 #include <unistd.h>
@@ -16,9 +17,12 @@
 #define LEFT_DIR_BCM   23   // D4
 #define RIGHT_DIR_BCM  24   // D5
 
-// Motor PWM channels
-#define LEFT_PWM_CH    12
-#define RIGHT_PWM_CH   13
+// Motor PWM channels (P13 = left, P12 = right)
+#define LEFT_PWM_CH    13
+#define RIGHT_PWM_CH   12
+
+// Robot HAT microcontroller reset line, active low
+#define MCU_RESET_BCM  5
 
 // Servo channels
 #define STEER_CH       0
@@ -45,19 +49,28 @@
 #define RIGHT_FORWARD_DIR_VALUE  1
 
 static robot_hat_t g_hat;
-static pwm_hat_t   g_pwm;
+static pwm_hat_t   g_pwm = { .fd = -1 };
 static servo_hat_t g_servo;
 
 // trims
-static float g_steer_trim = 0.0f;
-static float g_cam_pan_trim = 0.0f;
-static float g_cam_tilt_trim = 0.0f;
+// The front wheels sit about 10 degrees right at servo angle 0 (positive is right)
+#define STEER_DEFAULT_TRIM (-10.0f)
+static float g_steer_trim = STEER_DEFAULT_TRIM;
+// This car's pan horn sits a quarter turn off: a servo angle of -90 faces forward.
+// Only the left half of the pan range is usable until the horn is refitted.
+#define CAM_PAN_DEFAULT_TRIM (-90.0f)
+static float g_cam_pan_trim = CAM_PAN_DEFAULT_TRIM;
+// The camera sits about 20 degrees low at servo angle 0 (positive is down)
+#define CAM_TILT_DEFAULT_TRIM (-20.0f)
+static float g_cam_tilt_trim = CAM_TILT_DEFAULT_TRIM;
 
 // libgpiod v2
 static struct gpiod_chip *g_chip = NULL;
 static struct gpiod_line_request *g_req = NULL;
 
 static float clampf(float x, float lo, float hi) {
+    // NaN compares false against everything, so it would slip past the limits
+    if (!isfinite(x)) return 0.0f;
     if (x < lo) return lo;
     if (x > hi) return hi;
     return x;
@@ -111,61 +124,81 @@ static void gpio_close(void) {
     if (g_chip) { gpiod_chip_close(g_chip); g_chip = NULL; }
 }
 
-static void set_dir_forward(void) {
-    int rc;
+static int set_direction(int left_value, int right_value) {
+    int rc_left  = gpiod_line_request_set_value(g_req, LEFT_DIR_BCM, left_value);
+    int rc_right = gpiod_line_request_set_value(g_req, RIGHT_DIR_BCM, right_value);
 
-    rc = gpiod_line_request_set_value(g_req, LEFT_DIR_BCM, LEFT_FORWARD_DIR_VALUE);
-    if (rc < 0) fprintf(stderr, "set LEFT_DIR failed: %s\n", strerror(errno));
-
-    rc = gpiod_line_request_set_value(g_req, RIGHT_DIR_BCM, RIGHT_FORWARD_DIR_VALUE);
-    if (rc < 0) fprintf(stderr, "set RIGHT_DIR failed: %s\n", strerror(errno));
+    if (rc_left < 0 || rc_right < 0) {
+        fprintf(stderr, "set motor direction failed: %s\n", strerror(errno));
+        return -1;
+    }
+    return 0;
 }
 
-static void set_dir_backward(void) {
-    int rc;
+// Try both motors even if the first write fails.
+static int set_motor_pulses(int pulse) {
+    int rc_left  = pwm_hat_set_pulse(&g_pwm, LEFT_PWM_CH,  pulse);
+    int rc_right = pwm_hat_set_pulse(&g_pwm, RIGHT_PWM_CH, pulse);
+    return (rc_left == 0 && rc_right == 0) ? 0 : -1;
+}
 
-    rc = gpiod_line_request_set_value(g_req, LEFT_DIR_BCM, 1 - LEFT_FORWARD_DIR_VALUE);
-    if (rc < 0) fprintf(stderr, "set LEFT_DIR failed: %s\n", strerror(errno));
+static int configure_timers(void) {
+    int rc = 0;
 
-    rc = gpiod_line_request_set_value(g_req, RIGHT_DIR_BCM, 1 - RIGHT_FORWARD_DIR_VALUE);
-    if (rc < 0) fprintf(stderr, "set RIGHT_DIR failed: %s\n", strerror(errno));
+    rc |= pwm_hat_set_prescaler(&g_pwm, SERVO_TIMER_INDEX, SERVO_PSC);
+    rc |= pwm_hat_set_period(&g_pwm,    SERVO_TIMER_INDEX, SERVO_ARR);
+    rc |= pwm_hat_set_prescaler(&g_pwm, MOTOR_TIMER_INDEX, MOTOR_PSC);
+    rc |= pwm_hat_set_period(&g_pwm,    MOTOR_TIMER_INDEX, MOTOR_ARR);
+
+    return rc ? -1 : 0;
+}
+
+// Pulse the reset line low, the same sequence SunFounder's reset_mcu() uses.
+static int reset_mcu(void) {
+    if (!g_chip) return -1;
+
+    unsigned int offset = MCU_RESET_BCM;
+    struct gpiod_line_request *req = NULL;
+    struct gpiod_line_settings *settings = gpiod_line_settings_new();
+    struct gpiod_line_config   *lcfg     = gpiod_line_config_new();
+    struct gpiod_request_config *rcfg    = gpiod_request_config_new();
+
+    if (settings && lcfg && rcfg) {
+        gpiod_line_settings_set_direction(settings, GPIOD_LINE_DIRECTION_OUTPUT);
+        gpiod_line_settings_set_output_value(settings, 0);   // start in reset
+        gpiod_line_config_add_line_settings(lcfg, &offset, 1, settings);
+        gpiod_request_config_set_consumer(rcfg, "picarx-reset");
+        req = gpiod_chip_request_lines(g_chip, rcfg, lcfg);
+    }
+
+    gpiod_line_settings_free(settings);
+    gpiod_line_config_free(lcfg);
+    gpiod_request_config_free(rcfg);
+
+    if (!req) {
+        perror("MCU reset: gpiod_chip_request_lines");
+        return -1;
+    }
+
+    usleep(10000);
+    int rc = gpiod_line_request_set_value(req, MCU_RESET_BCM, 1);
+    gpiod_line_request_release(req);
+    usleep(200000);   // let the microcontroller boot
+    return rc < 0 ? -1 : 0;
 }
 
 
 // -------- public API --------
 
 int control_init(void) {
-    int rc;
+    if (gpio_init() != 0) return -1;
 
-    rc = gpio_init();
-    printf("gpio_init rc=%d\n", rc);
-    if (rc != 0) return -1;
+    if (robot_hat_open(&g_hat, I2C_BUS, HAT_ADDR) != 0) return -1;
+    if (pwm_hat_open(&g_pwm, I2C_BUS, HAT_ADDR) != 0) return -1;
+    if (servo_hat_open(&g_servo, I2C_BUS, HAT_ADDR) != 0) return -1;
 
-    rc = robot_hat_open(&g_hat, I2C_BUS, HAT_ADDR);
-    printf("robot_hat_open rc=%d\n", rc);
-    if (rc != 0) return -1;
+    if (configure_timers() != 0 || control_stop() != 0) return -1;
 
-    rc = pwm_hat_open(&g_pwm, I2C_BUS, HAT_ADDR);
-    printf("pwm_hat_open rc=%d\n", rc);
-    if (rc != 0) return -1;
-
-    rc = servo_hat_open(&g_servo, I2C_BUS, HAT_ADDR);
-    printf("servo_hat_open rc=%d\n", rc);
-    if (rc != 0) return -1;
-
-    printf("PWM setup:\n");
-    printf("  Servo timer %d: psc=%d arr=%d (50Hz)\n", SERVO_TIMER_INDEX, SERVO_PSC, SERVO_ARR);
-    printf("  Motor timer %d: psc=%d arr=%d (~1kHz)\n", MOTOR_TIMER_INDEX, MOTOR_PSC, MOTOR_ARR);
-
-    // configure servo timer
-    pwm_hat_set_prescaler(&g_pwm, SERVO_TIMER_INDEX, SERVO_PSC);
-    pwm_hat_set_period(&g_pwm,    SERVO_TIMER_INDEX, SERVO_ARR);
-
-    // configure motor timer
-    pwm_hat_set_prescaler(&g_pwm, MOTOR_TIMER_INDEX, MOTOR_PSC);
-    pwm_hat_set_period(&g_pwm,    MOTOR_TIMER_INDEX, MOTOR_ARR);
-
-    control_stop();
     control_steer(0.0f);
     control_cam_pan(0.0f);
     control_cam_tilt(0.0f);
@@ -185,23 +218,44 @@ void control_set_steer_trim(float deg)     { g_steer_trim = deg; }
 void control_set_cam_pan_trim(float deg)  { g_cam_pan_trim = deg; }
 void control_set_cam_tilt_trim(float deg) { g_cam_tilt_trim = deg; }
 
-void control_stop(void) {
-    pwm_hat_set_pulse(&g_pwm, LEFT_PWM_CH, 0);
-    pwm_hat_set_pulse(&g_pwm, RIGHT_PWM_CH, 0);
+int control_estop(void) {
+    if (g_pwm.fd < 0) return -1;
+
+    int rc = reset_mcu();
+
+    // The reset loses the timer settings, so restore them before any later drive
+    if (configure_timers() != 0 || set_motor_pulses(0) != 0) rc = -1;
+    return rc;
 }
 
-void control_drive(float speed_percent) {
+int control_stop(void) {
+    if (g_pwm.fd < 0) return -1;
+    if (set_motor_pulses(0) == 0) return 0;
+
+    fprintf(stderr, "stop write failed, resetting the HAT\n");
+    control_estop();
+    return -1;
+}
+
+int control_drive(float speed_percent) {
+    if (!g_req || g_pwm.fd < 0) return -1;
+
     float sp = clampf(speed_percent, -100.0f, 100.0f);
+    int rc;
 
-    if (sp >= 0) set_dir_forward();
-    else { set_dir_backward(); sp = -sp; }
+    if (sp >= 0) {
+        rc = set_direction(LEFT_FORWARD_DIR_VALUE, RIGHT_FORWARD_DIR_VALUE);
+    } else {
+        rc = set_direction(1 - LEFT_FORWARD_DIR_VALUE, 1 - RIGHT_FORWARD_DIR_VALUE);
+        sp = -sp;
+    }
 
-    int pulse = pulse_from_percent(sp, MOTOR_ARR);
-    pwm_hat_set_pulse(&g_pwm, LEFT_PWM_CH,  pulse);
-    pwm_hat_set_pulse(&g_pwm, RIGHT_PWM_CH, pulse);
+    if (rc != 0 || set_motor_pulses(pulse_from_percent(sp, MOTOR_ARR)) != 0) {
+        control_stop();
+        return -1;
+    }
+    return 0;
 }
-
-
 
 void control_steer(float angle_deg) {
     float a = clampf(angle_deg, -30.0f, 30.0f);

@@ -7,6 +7,9 @@ __pycache__/
 node_modules/
 dist/
 
+#Test output
+build/
+
 #Build artifacts
 *.o
 *.so

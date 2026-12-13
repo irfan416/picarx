@@ -18,13 +18,13 @@ class Picarx:
         self.lib.control_close.argtypes = []
         self.lib.control_close.restype = None
 
-        # void control_stop(void);
+        # int control_stop(void);
         self.lib.control_stop.argtypes = []
-        self.lib.control_stop.restype = None
+        self.lib.control_stop.restype = c_int
 
-        # void control_drive(float);
+        # int control_drive(float);
         self.lib.control_drive.argtypes = [c_float]
-        self.lib.control_drive.restype = None
+        self.lib.control_drive.restype = c_int
 
         # void control_steer(float);
         self.lib.control_steer.argtypes = [c_float]
@@ -43,7 +43,8 @@ class Picarx:
             raise RuntimeError(f"control_init failed rc={rc}")
 
     def drive(self, speed: float) -> None:
-        self.lib.control_drive(float(speed))
+        if self.lib.control_drive(float(speed)) != 0:
+            raise RuntimeError("drive command failed")
 
     def steer(self, angle: float) -> None:
         self.lib.control_steer(float(angle))
@@ -59,7 +60,8 @@ class Picarx:
         self.cam_tilt(tilt)
 
     def stop(self) -> None:
-        self.lib.control_stop()
+        if self.lib.control_stop() != 0:
+            raise RuntimeError("stop command failed")
 
     def close(self) -> None:
         self.lib.control_close()
