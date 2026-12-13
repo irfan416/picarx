@@ -81,3 +81,11 @@ class Picarx:
     def battery(self):
         """Battery voltage, or None."""
         return self._sensor("sensor_battery_v")
+
+    def adc(self, channel: int):
+        """Raw Robot HAT ADC value (0..4095), or None. A0..A2 are the line sensors."""
+        read = self.lib.sensor_adc
+        read.argtypes = [c_int]
+        read.restype = ctypes.c_double
+        value = read(channel)
+        return None if value < 0 else int(value)

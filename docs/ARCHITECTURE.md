@@ -42,3 +42,9 @@ Windows -> SSH -> Pi (commands)
 ## Testing
 `make test` (C) and `python -m unittest discover -s tests` (server) use fake
 hardware. They do not prove wiring, direction or the reset pin; only the car can.
+
+## Recorded data
+`data/picarx.db` (SQLite): `sessions`, `samples` (5 a second), `frames` and
+`events`. Photos are in `data/frames/`, two a second while driving, oldest
+deleted past 5 GB. Samples are not deleted (roughly 2 MB an hour, an estimate).
+Settings: `PICARX_FRAMES_MAX_MB`, `PICARX_RECORD_PHOTOS=0`.

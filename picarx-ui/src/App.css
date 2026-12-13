@@ -62,7 +62,10 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .tile .unit { font-size: 14px; opacity: 0.7; }
 .tile .note { font-size: 13px; }
 
-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+.run { display: grid; gap: 4px; text-align: left; padding: 12px; }
+.run span { font-size: 13px; opacity: 0.8; }
+
+nav { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
 nav button[aria-selected="true"] { background: #3987e5; font-weight: 600; }
 
 @media (orientation: landscape) and (max-height: 500px) {

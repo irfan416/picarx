@@ -55,6 +55,8 @@ int main(void) {
     echo_ns = 30000000;                           // beyond the sensor's range
     CHECK(sensor_distance_cm() < 0);
     CHECK(fabs(sensor_battery_v() - 7.98) < 0.01);
+    CHECK(sensor_adc(0) == 3300);
+    CHECK(sensor_adc(8) < 0);
 
     printf(failures ? "%d sensor check(s) failed\n" : "all sensor checks passed\n", failures);
     return failures ? 1 : 0;

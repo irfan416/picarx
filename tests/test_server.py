@@ -27,6 +27,7 @@ class FakeRobot:
     def cam_tilt(self, tilt): pass
     def distance(self): return None
     def battery(self): return None
+    def adc(self, channel): return None
     def close(self): pass
 
 
@@ -38,6 +39,10 @@ from fastapi import HTTPException, WebSocketDisconnect  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
 from server import app as server  # noqa: E402
+
+# Tests must not start the real camera
+server.camera = types.SimpleNamespace(open=lambda: None, close=lambda: None,
+                                      latest=lambda: (0, None))
 
 TOKEN = "test-only-token"
 

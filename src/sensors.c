@@ -15,7 +15,6 @@
 
 #define I2C_BUS  "/dev/i2c-1"
 #define HAT_ADDR 0x14
-#define ADC_A4   0x13                  // 0x10 | (7 - 4)
 
 static struct gpiod_line_request *g_sonar = NULL;
 static struct gpiod_edge_event_buffer *g_events = NULL;
@@ -75,19 +74,26 @@ double sensor_distance_cm(void) {
     return -1;
 }
 
-double sensor_battery_v(void) {
+double sensor_adc(int channel) {
+    if (channel < 0 || channel > 7) return -1;
+
     int fd = i2c_open_bus(I2C_BUS);
     if (fd < 0) return -1;
 
-    const uint8_t select[3] = { ADC_A4, 0, 0 };
+    const uint8_t select[3] = { (uint8_t)(0x10 | (7 - channel)), 0, 0 };
     uint8_t raw[2];
-    double volts = -1;
+    double value = -1;
 
     if (i2c_set_addr(fd, HAT_ADDR) == 0 &&
         i2c_write_bytes(fd, select, 3) == 3 &&
         i2c_read_bytes(fd, raw, 2) == 2) {
-        volts = ((raw[0] << 8) | raw[1]) * 3.3 / 4095 * 3;
+        value = (raw[0] << 8) | raw[1];
     }
     i2c_close_bus(fd);
-    return volts;
+    return value;
+}
+
+double sensor_battery_v(void) {
+    double raw = sensor_adc(4);
+    return raw < 0 ? -1 : raw * 3.3 / 4095 * 3;
 }

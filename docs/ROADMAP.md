@@ -13,8 +13,8 @@ with observability that shows how reliably it does it.
 - [x] Deploy to the Pi (built, fake-hardware tests passed)
 
 ## 2. Measure it
-- [ ] Record battery voltage, under-voltage flags and CPU temperature
-- [ ] Record motor commands, watchdog stops and command delay
+- [x] Record every sensor, system reading and command (SQLite, plus driving photos)
+- [ ] Record watchdog stops and command delay
 - [ ] Keep recording small: one structured log file, limited in size
 
 Done when: a power drop or an automatic stop can be explained from the data.

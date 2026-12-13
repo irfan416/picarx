@@ -92,7 +92,7 @@ if hasattr(signal, "SIGHUP") and threading.current_thread() is threading.main_th
 async def lifespan(app: FastAPI):
     if not API_TOKEN:
         print("WARNING: PICARX_API_TOKEN is not set; movement commands are refused", flush=True)
-    monitor.start(_stop_forward, lambda: dict(_command))
+    monitor.start(_stop_forward, lambda: dict(_command), camera.latest)
     try:
         yield
     finally:
@@ -230,6 +230,8 @@ async def ws_control(ws: WebSocket):
         return
 
     try:
+        camera.open()  # photos are recorded while driving
+        monitor.store.event("control", "connected")
         await ws.send_json({"ok": True, "msg": "control granted"})
 
         last = None
@@ -275,11 +277,14 @@ async def ws_control(ws: WebSocket):
         print("WS: client disconnected", flush=True)
     except Exception as e:
         print("WS ERROR:", repr(e), flush=True)
+        monitor.store.event("error", repr(e))
         try:
             await ws.send_json({"ok": False, "error": str(e)})
         except Exception:
             pass
     finally:
+        camera.close()
+        monitor.store.event("control", "disconnected")
         # Safety stop + release control
         try:
             _stop()
@@ -327,3 +332,36 @@ async def ws_view(ws: WebSocket):
         pass  # the viewer went away
     finally:
         camera.close()
+
+# ---------------- Recorded data (read only) ----------------
+# First message {"token": "..."}, then {"get": "sessions"} or
+# {"get": "series", "session": 3}.
+
+@app.websocket("/ws/history")
+async def ws_history(ws: WebSocket):
+    await ws.accept()
+    try:
+        hello = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT_S)
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        hello = None
+    if not (isinstance(hello, dict) and _token_ok(hello.get("token"))):
+        await _reject(ws, "invalid token")
+        return
+
+    try:
+        while True:
+            request = await ws.receive_json()
+            if request.get("get") == "series":
+                session = int(request.get("session", 0))
+                rows = await asyncio.to_thread(monitor.store.series, session)
+                await ws.send_json({"ok": True, "session": session, "series": rows})
+            else:
+                rows = await asyncio.to_thread(monitor.store.sessions)
+                await ws.send_json({"ok": True, "sessions": rows})
+    except WebSocketDisconnect:
+        return
+    except Exception as e:
+        print("HISTORY ERROR:", repr(e), flush=True)
+        await ws.close()

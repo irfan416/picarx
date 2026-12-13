@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import Dashboard from "./Dashboard.jsx";
+import History from "./History.jsx";
 import Joystick from "./Joystick.jsx";
 import { HISTORY, status } from "./readings.js";
 
@@ -174,13 +175,14 @@ export default function App() {
         <div className={tab === "data" ? "" : "hidden"}>
           <Dashboard data={data} samples={samples} />
         </div>
+        {tab === "history" && <History url={WS_URL} token={token} />}
       </main>
 
       <nav role="tablist">
-        {["drive", "data"].map((name) => (
+        {[["drive", "Drive"], ["data", "Data"], ["history", "History"]].map(([name, label]) => (
           <button key={name} role="tab" aria-selected={tab === name}
             onClick={() => { steerTo(0, 0); setTab(name); }}>
-            {name === "drive" ? "Drive" : "Data"}
+            {label}
           </button>
         ))}
       </nav>

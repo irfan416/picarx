@@ -26,3 +26,13 @@ The server needs `PICARX_API_TOKEN` to be set.
 
 ## Documentation
 Start at [docs/](docs/README.md): architecture, roadmap, problems and decisions.
+
+## Recorded data
+While the server runs, readings are saved on the Pi, and photos while driving.
+The History tab shows past runs. To copy everything to this PC (PowerShell):
+```powershell
+ssh irfanpi "cd ~/picarx && python3 tools/backup.py"
+```
+```powershell
+scp -r irfanpi:picarx/data/backup.db irfanpi:picarx/data/frames C:\Projects\picarx\data\
+```

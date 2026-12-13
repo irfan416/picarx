@@ -1,8 +1,11 @@
 """Obstacle stop and camera frame splitting, with no hardware."""
+import asyncio
+import tempfile
 import unittest
 
-from tests.test_server import server   # installs the fake robot
+from tests.test_server import TOKEN, FakeSocket, server   # installs the fake robot
 from server.camera import split_jpegs
+from server.store import Store
 
 
 class ObstacleStop(unittest.TestCase):
@@ -30,6 +33,24 @@ class ObstacleStop(unittest.TestCase):
     def test_no_echo_does_not_block(self):
         server.monitor.update_distance(None)
         self.assertFalse(server._drive(40, 1))
+
+
+class HistoryRequests(unittest.TestCase):
+    def test_needs_the_token(self):
+        socket = FakeSocket({"token": "wrong"})
+        asyncio.run(server.ws_history(socket))
+        self.assertFalse(socket.sent[0]["ok"])
+
+    def test_lists_runs(self):
+        server.API_TOKEN = TOKEN
+        with tempfile.TemporaryDirectory() as directory:
+            original, server.monitor.store = server.monitor.store, Store(directory)
+            try:
+                socket = FakeSocket({"token": TOKEN}, {"get": "sessions"})
+                asyncio.run(server.ws_history(socket))
+            finally:
+                server.monitor.store = original
+        self.assertEqual(socket.sent, [{"ok": True, "sessions": []}])
 
 
 class Frames(unittest.TestCase):
