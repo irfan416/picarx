@@ -5,11 +5,11 @@ const BLUE = "#3987e5";
 const CRITICAL = "#d03b3b";
 const RANGE_CM = 200; // farthest distance drawn
 
-function Tile({ label, value, unit, note }) {
+function Tile({ label, value, unit, note, small }) {
   return (
     <div className="tile">
       <div className="label">{label}</div>
-      <div className="value">
+      <div className={small ? "value small" : "value"}>
         {value ?? "–"}
         {value != null && unit && <span className="unit"> {unit}</span>}
       </div>
@@ -120,8 +120,8 @@ export default function Dashboard({ data, samples }) {
         <Tile label="Power flags" value={data?.throttled} note={badPower && "■ under-voltage seen"} />
         <Tile label="Motor command" value={data?.drive} unit="%" />
         <Tile label="Steering" value={data?.steer} unit="°" />
-        <Tile label="Line sensors (L M R)"
-          value={data?.line_left == null ? null : `${data.line_left} ${data.line_middle} ${data.line_right}`} />
+        <Tile small label="Line sensors (L M R)"
+          value={data?.line_left == null ? null : `${data.line_left} · ${data.line_middle} · ${data.line_right}`} />
         <Tile label="Pi supply" value={data?.supply_v} unit="V" />
         <Tile label="Wi-Fi signal" value={data?.wifi_dbm} unit="dBm" />
         <Tile label="Photos saved" value={data?.photos} />

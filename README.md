@@ -24,6 +24,9 @@ lift the wheels off the ground first.
 
 The server needs `PICARX_API_TOKEN` to be set.
 
+## Sample
+Screenshots and data from a real drive: [docs/sample](docs/sample/README.md).
+
 ## Documentation
 Start at [docs/](docs/README.md): architecture, roadmap, problems and decisions.
 

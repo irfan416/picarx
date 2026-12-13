@@ -59,6 +59,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .tile { background: #191c1f; border-radius: 12px; padding: 12px; }
 .tile .label { font-size: 13px; opacity: 0.7; }
 .tile .value { font-size: 26px; font-weight: 600; }
+.tile .value.small { font-size: 17px; white-space: nowrap; }
 .tile .unit { font-size: 14px; opacity: 0.7; }
 .tile .note { font-size: 13px; }
 
