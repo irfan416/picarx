@@ -1,6 +1,6 @@
 #Python
 .venv/
---pycache__/
+__pycache__/
 *.pyc
 
 #Node/react
@@ -10,8 +10,13 @@ dist/
 #Build artifacts
 *.o
 *.so
-picarx
-picarx_ctrl
+/picarx
+/picarx_ctl
+/picarx_test
+
+#Secrets
+.env
+.env.*
 
 #Editor/OS
 .vscode/
