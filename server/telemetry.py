@@ -65,6 +65,7 @@ class Monitor:
         self.store = store or Store()
         self.values = {name: None for name in SAMPLE_FIELDS if name not in ("drive", "steer")}
         self.values["photos"] = 0
+        self.values["label"] = self.values["quality"] = ""
         self._distance_at = 0.0
         self._running = False
         self._thread = None
@@ -78,6 +79,10 @@ class Monitor:
     def update_distance(self, distance):
         self.values["distance_cm"] = None if distance is None else round(distance, 1)
         self._distance_at = time.monotonic()
+
+    def set_label(self, label: str, quality: str):
+        """Stamped on every reading and photo from now on."""
+        self.values["label"], self.values["quality"] = label, quality
 
     def start(self, on_obstacle, command, latest_frame):
         """command() gives what the motors were told, latest_frame() the camera picture."""
@@ -132,7 +137,8 @@ class Monitor:
                     if frame is not None and seq != photo_seq:
                         next_photo, photo_seq = started + PHOTO_S, seq
                         self.store.add_frame(frame, command()["drive"], command()["steer"],
-                                             self.values["distance_cm"])
+                                             self.values["distance_cm"], self.values["label"],
+                                             self.values["quality"])
                         self.values["photos"] = self.store.frame_count
                 if recording and started >= next_commit:
                     next_commit = started + 1.0

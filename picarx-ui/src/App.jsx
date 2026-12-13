@@ -3,6 +3,8 @@ import "./App.css";
 import Dashboard from "./Dashboard.jsx";
 import History from "./History.jsx";
 import Joystick from "./Joystick.jsx";
+import Labels from "./Labels.jsx";
+import { saveLabel } from "./label.js";
 import { HISTORY, status } from "./readings.js";
 
 // Defaults to the machine serving this page; override with VITE_WS_URL
@@ -156,12 +158,18 @@ export default function App() {
             </div>
             {data?.obstacle && <div className="blocked">■ Obstacle: forward is blocked</div>}
           </div>
+          <Labels label={data?.label ?? ""} quality={data?.quality ?? ""}
+            onSave={async (label, quality) => {
+              if (!(await saveLabel(WS_URL, token, label, quality))) setError("label was not saved");
+              else setError("");
+            }} />
           <div className="pad-area">
             <Joystick disabled={control !== "live"} onChange={steerTo} />
             {control === "live" ? (
               <div className="readout">
                 <span>Drive {shown.drive}%</span>
                 <span>Steer {shown.steer}°</span>
+                {error && <span role="alert">■ {error}</span>}
               </div>
             ) : (
               <>

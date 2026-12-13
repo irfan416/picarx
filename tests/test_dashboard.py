@@ -41,6 +41,15 @@ class HistoryRequests(unittest.TestCase):
         asyncio.run(server.ws_history(socket))
         self.assertFalse(socket.sent[0]["ok"])
 
+    def test_label_applies_to_new_readings(self):
+        server.API_TOKEN = TOKEN
+        socket = FakeSocket({"token": TOKEN},
+                            {"set": "label", "label": "  hall ", "quality": "nonsense"})
+        asyncio.run(server.ws_history(socket))
+        self.assertEqual((server.monitor.values["label"], server.monitor.values["quality"]),
+                         ("hall", ""))
+        server.monitor.set_label("", "")
+
     def test_lists_runs(self):
         server.API_TOKEN = TOKEN
         with tempfile.TemporaryDirectory() as directory:

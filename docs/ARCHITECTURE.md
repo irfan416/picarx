@@ -48,3 +48,7 @@ hardware. They do not prove wiring, direction or the reset pin; only the car can
 `events`. Photos are in `data/frames/`, two a second while driving, oldest
 deleted past 5 GB. Samples are not deleted (roughly 2 MB an hour, an estimate).
 Settings: `PICARX_FRAMES_MAX_MB`, `PICARX_RECORD_PHOTOS=0`.
+
+The driver can stamp a `label` and a `quality` (good or bad) on new readings and
+photos, or relabel a whole past run. The live setting resets when the server
+restarts.

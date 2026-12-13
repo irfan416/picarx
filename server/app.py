@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from server.camera import Camera
 from server.picarx_lib import Picarx
+from server.store import QUALITIES
 from server.telemetry import Monitor
 
 # Clients must present this token to move the robot. Without it, nothing moves.
@@ -333,9 +334,11 @@ async def ws_view(ws: WebSocket):
     finally:
         camera.close()
 
-# ---------------- Recorded data (read only) ----------------
+# ---------------- Recorded data (readings and labels; nothing moves) ----------------
 # First message {"token": "..."}, then {"get": "sessions"} or
-# {"get": "series", "session": 3}.
+# {"get": "series", "session": 3}. To label what is being recorded now, send
+# {"set": "label", "label": "kitchen", "quality": "good"}; add "session" to
+# relabel a past run instead.
 
 @app.websocket("/ws/history")
 async def ws_history(ws: WebSocket):
@@ -353,7 +356,19 @@ async def ws_history(ws: WebSocket):
     try:
         while True:
             request = await ws.receive_json()
-            if request.get("get") == "series":
+            if request.get("set") == "label":
+                label = str(request.get("label", "")).strip()[:60]
+                quality = request.get("quality", "")
+                if quality not in QUALITIES:
+                    quality = ""
+                if request.get("session") is None:
+                    monitor.set_label(label, quality)
+                    monitor.store.event("label", f"{label} {quality}".strip())
+                else:
+                    await asyncio.to_thread(monitor.store.label_run,
+                                            int(request["session"]), label, quality)
+                await ws.send_json({"ok": True, "saved": True})
+            elif request.get("get") == "series":
                 session = int(request.get("session", 0))
                 rows = await asyncio.to_thread(monitor.store.series, session)
                 await ws.send_json({"ok": True, "session": session, "series": rows})

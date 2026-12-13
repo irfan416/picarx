@@ -14,12 +14,16 @@ FRAMES_MAX_BYTES = int(os.environ.get("PICARX_FRAMES_MAX_MB", "5000")) * 1_000_0
 
 SAMPLE_FIELDS = ["distance_cm", "battery_v", "cpu_temp_c", "throttled", "drive", "steer",
                  "blocked", "line_left", "line_middle", "line_right", "cpu_load",
-                 "mem_free_mb", "disk_free_gb", "wifi_dbm", "supply_v", "fan_rpm"]
+                 "mem_free_mb", "disk_free_gb", "wifi_dbm", "supply_v", "fan_rpm",
+                 # set by the driver; new columns must go at the end
+                 "label", "quality"]
+TEXT_FIELDS = {"throttled", "label", "quality"}
+QUALITIES = ("", "good", "bad")
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, started REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS samples (session INTEGER NOT NULL, t REAL NOT NULL,
-    {", ".join(f"{name} {'TEXT' if name == 'throttled' else 'REAL'}" for name in SAMPLE_FIELDS)});
+    {", ".join(f"{name} {'TEXT' if name in TEXT_FIELDS else 'REAL'}" for name in SAMPLE_FIELDS)});
 CREATE INDEX IF NOT EXISTS samples_by_session ON samples (session, t);
 CREATE TABLE IF NOT EXISTS frames (session INTEGER NOT NULL, t REAL NOT NULL, path TEXT NOT NULL,
     bytes INTEGER NOT NULL, drive REAL, steer REAL, distance_cm REAL);
@@ -46,25 +50,38 @@ class Store:
         self._db = sqlite3.connect(self.path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        self._upgrade()
         self.session = self._db.execute("INSERT INTO sessions (started) VALUES (?)",
                                         (time.time(),)).lastrowid
         self.frame_count, self._frame_bytes = self._db.execute(
             "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM frames").fetchone()
         self._db.commit()
 
+    def _upgrade(self):
+        """Add columns that a database from an older version does not have."""
+        for table, columns in (("samples", SAMPLE_FIELDS), ("frames", ["label", "quality"])):
+            existing = {row[1] for row in self._db.execute(f"PRAGMA table_info({table})")}
+            for name in columns:
+                if name not in existing:
+                    kind = "TEXT" if name in TEXT_FIELDS else "REAL"
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
     def add_sample(self, values: dict):
         row = [self.session, time.time()] + [values.get(name) for name in SAMPLE_FIELDS]
-        self._db.execute(f"INSERT INTO samples VALUES ({','.join('?' * len(row))})", row)
+        self._db.execute(f"INSERT INTO samples (session, t, {', '.join(SAMPLE_FIELDS)}) "
+                         f"VALUES ({','.join('?' * len(row))})", row)
 
-    def add_frame(self, jpeg: bytes, drive, steer, distance_cm):
+    def add_frame(self, jpeg: bytes, drive, steer, distance_cm, label="", quality=""):
         now = time.time()
         relative = os.path.join("frames", str(self.session), f"{int(now * 1000)}.jpg")
         full = os.path.join(self.directory, relative)
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "wb") as f:
             f.write(jpeg)
-        self._db.execute("INSERT INTO frames VALUES (?,?,?,?,?,?,?)",
-                         (self.session, now, relative, len(jpeg), drive, steer, distance_cm))
+        self._db.execute("INSERT INTO frames (session, t, path, bytes, drive, steer, distance_cm, "
+                         "label, quality) VALUES (?,?,?,?,?,?,?,?,?)",
+                         (self.session, now, relative, len(jpeg), drive, steer, distance_cm,
+                          label, quality))
         self.frame_count += 1
         self._frame_bytes += len(jpeg)
         self._prune()
@@ -110,11 +127,24 @@ class Store:
         finally:
             db.close()
 
+    def label_run(self, session: int, label: str, quality: str):
+        """Relabel a whole past run. Safe from any thread."""
+        db = sqlite3.connect(self.path, timeout=5)
+        try:
+            with db:
+                for table in ("samples", "frames"):
+                    db.execute(f"UPDATE {table} SET label = ?, quality = ? WHERE session = ?",
+                               (label, quality, session))
+        finally:
+            db.close()
+
     def sessions(self, limit=50):
         return self._query("""
             SELECT s.id, s.started, MAX(x.t) - s.started AS seconds,
                    SUM(x.drive != 0) / 5.0 AS driving_seconds,
-                   (SELECT COUNT(*) FROM frames f WHERE f.session = s.id) AS photos
+                   (SELECT COUNT(*) FROM frames f WHERE f.session = s.id) AS photos,
+                   GROUP_CONCAT(DISTINCT NULLIF(x.label, '')) AS labels,
+                   GROUP_CONCAT(DISTINCT NULLIF(x.quality, '')) AS qualities
             FROM sessions s JOIN samples x ON x.session = s.id
             GROUP BY s.id ORDER BY s.started DESC LIMIT ?""", (limit,))
 

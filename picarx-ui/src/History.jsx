@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import Labels from "./Labels.jsx";
+import { saveLabel } from "./label.js";
 
 const BLUE = "#3987e5";
 
@@ -86,7 +88,7 @@ export default function History({ url, token }) {
       const msg = JSON.parse(ev.data);
       if (msg.ok === false) return setError(msg.error);
       if (msg.sessions) setSessions(msg.sessions);
-      if (msg.series) setRun(msg);
+      if (msg.series) setRun((r) => ({ ...r, ...msg }));
     };
     ws.onerror = () => setError("cannot load history");
     return () => ws.close();
@@ -101,7 +103,13 @@ export default function History({ url, token }) {
   if (run) {
     return (
       <div className="data">
-        <button onClick={() => setRun(null)}>Back to all runs</button>
+        <button onClick={() => { setRun(null); ask({ get: "sessions" }); }}>Back to all runs</button>
+        <div className="tile label">Label this whole run</div>
+        <Labels label={run.label} quality={run.quality}
+          onSave={async (label, quality) => {
+            if (await saveLabel(url, token, label, quality, run.session)) setRun((r) => ({ ...r, label, quality }));
+            else setError("label was not saved");
+          }} />
         {CHARTS.map(([field, title]) => (
           <LineChart key={field} rows={run.series} field={field} title={title} />
         ))}
@@ -115,8 +123,15 @@ export default function History({ url, token }) {
       {sessions == null && <div>Loading…</div>}
       {sessions?.length === 0 && <div>No runs recorded yet.</div>}
       {sessions?.map((s) => (
-        <button key={s.id} className="run" onClick={() => ask({ get: "series", session: s.id })}>
+        <button key={s.id} className="run" onClick={() => {
+          // a run with mixed labels starts empty, so saving does not copy one by accident
+          setRun({ session: s.id, series: [],
+            label: s.labels?.includes(",") ? "" : s.labels ?? "",
+            quality: s.qualities?.includes(",") ? "" : s.qualities ?? "" });
+          ask({ get: "series", session: s.id });
+        }}>
           <b>{new Date(s.started * 1000).toLocaleString()}</b>
+          {(s.labels || s.qualities) && <span>{[s.labels, s.qualities].filter(Boolean).join(" · ")}</span>}
           <span>
             {duration(s.seconds)} · drove {duration(s.driving_seconds || 0)} · {s.photos} photos
           </span>
