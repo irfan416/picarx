@@ -13,7 +13,7 @@ Copy [TEMPLATE.md](TEMPLATE.md), take the next number and add a row here.
 | [0006](0006-no-emergency-stop.md) | No working emergency stop | Safety | Verified |
 | [0007](0007-no-api-authentication.md) | Anyone on the network could drive the car | Security | Verified in tests |
 | [0008](0008-motor-channels-swapped.md) | Left and right motor channels swapped | Hardware | Fixed, not verified on the car |
-| [0009](0009-web-connection-bugs.md) | Web page lockout and old address | Web | Fixed, not verified on the car |
+| [0009](0009-web-connection-bugs.md) | Web page lockout and old address | Web | Verified for connecting and driving |
 | [0010](0010-under-voltage.md) | Under-voltage and battery reading 0 V | Power | Verified |
 | [0011](0011-servos-off-centre.md) | Servos do not point straight at zero | Hardware, calibration | Verified (pan left only) |
 | [0012](0012-steering-pan-channels.md) | Steering and camera pan channels may be swapped | Hardware | Verified |
@@ -22,3 +22,5 @@ Copy [TEMPLATE.md](TEMPLATE.md), take the next number and add a row here.
 | [0015](0015-repository-hygiene.md) | Compiled programs and ignore typos in the repository | Repository | Verified |
 | [0016](0016-pi-unreachable.md) | Pi unreachable while its light is green | Network | Verified for a clean reboot |
 | [0017](0017-estop-fails-while-driving.md) | Emergency stop failed while another program was driving | Safety | Verified |
+| [0018](0018-estop-not-latched-under-server.md) | Emergency stop does not hold while the web server keeps driving | Safety | Open |
+| [0019](0019-server-log-flood.md) | Server logs every joystick message | Observability | Open |

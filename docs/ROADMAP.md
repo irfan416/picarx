@@ -8,7 +8,7 @@ with observability that shows how reliably it does it.
 - [x] Safety fixes, tested with fake hardware
 - [x] Power: battery charged and reading 7 V or more, `throttled=0x0`
 - [x] Servos calibrated on the car
-- [ ] Motor and safety tests on the car, wheels off the ground
+- [x] Motor and safety tests on the car, wheels off the ground
 - [x] Commit and push the code
 - [x] Deploy to the Pi (built, fake-hardware tests passed)
 
