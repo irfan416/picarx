@@ -1,231 +1,189 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import Dashboard from "./Dashboard.jsx";
+import Joystick from "./Joystick.jsx";
+import { HISTORY, status } from "./readings.js";
 
 // Defaults to the machine serving this page; override with VITE_WS_URL
 const WS_URL =
   import.meta.env.VITE_WS_URL || `ws://${window.location.hostname}:8000/ws`;
 
-function clamp(x, lo, hi) {
-  return Math.max(lo, Math.min(hi, x));
-}
-
 export default function App() {
-  const wsRef = useRef(null);
+  const controlRef = useRef(null);
+  const viewRef = useRef(null);
   const sendTimer = useRef(null);
+  const command = useRef({ drive: 0, steer: 0 });
+  const imageRef = useRef(null);
 
-  const [status, setStatus] = useState("disconnected");
-  const [drive, setDrive] = useState(0); // -100..100
-  const [steer, setSteer] = useState(0); // -30..30
-  const [connected, setConnected] = useState(false);
   const [token, setToken] = useState(""); // kept in memory only
+  const [view, setView] = useState("closed"); // video and readings
+  const [control, setControl] = useState("closed"); // driving
+  const [error, setError] = useState("");
+  const [data, setData] = useState(null);
+  const [samples, setSamples] = useState([]);
+  const [hasVideo, setHasVideo] = useState(false);
+  const [shown, setShown] = useState({ drive: 0, steer: 0 });
+  const [tab, setTab] = useState("drive");
 
-  // ✅ refs that ALWAYS contain latest values (fixes stale closure)
-  const driveRef = useRef(0);
-  const steerRef = useRef(0);
+  useEffect(() => () => {
+    clearInterval(sendTimer.current);
+    controlRef.current?.close();
+    viewRef.current?.close();
+  }, []);
 
-  useEffect(() => {
-    driveRef.current = drive;
-  }, [drive]);
-
-  useEffect(() => {
-    steerRef.current = steer;
-  }, [steer]);
-
-  // joystick state
-  const joyRef = useRef(null);
-  const [joy, setJoy] = useState({ x: 0, y: 0, active: false });
-
-  function startSending() {
-    if (sendTimer.current) clearInterval(sendTimer.current);
-
-    // 20Hz send rate (deadman-friendly)
-    sendTimer.current = setInterval(() => {
-      const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-
-      const payload = {
-        drive: driveRef.current,
-        steer: steerRef.current,
-      };
-
-      ws.send(JSON.stringify(payload));
-    }, 50);
-  }
-
-  function stopSending() {
-    if (sendTimer.current) clearInterval(sendTimer.current);
-    sendTimer.current = null;
-  }
-
-  function connect() {
-    // also ignore clicks while a connection is still opening
-    const state = wsRef.current?.readyState;
-    if (state === WebSocket.CONNECTING || state === WebSocket.OPEN) return;
-
-    setStatus("connecting...");
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      console.log("WS open");
-      ws.send(JSON.stringify({ token }));
-      setStatus("connected (waiting for control...)");
-    };
-
-    ws.onclose = (e) => {
-      console.log("WS close:", e.code, e.reason);
-      if (wsRef.current !== ws) return; // an older socket, already replaced
-      setStatus((s) => (s.startsWith("error:") ? s : "disconnected"));
-      setConnected(false);
-      stopSending();
-      wsRef.current = null;
-    };
-
-    ws.onerror = (e) => {
-      console.log("WS error:", e);
-      setStatus("error");
-    };
-
+  function openView() {
+    if (viewRef.current) return;
+    setView("connecting");
+    const ws = new WebSocket(`${WS_URL}/view`);
+    viewRef.current = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ token }));
     ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-
-        // ✅ server sends: {"ok": true, "msg": "control granted"}
-        if (msg.ok === true && msg.msg === "control granted") {
-          setConnected(true);
-          setStatus("control granted ✅");
-          startSending();
-        }
-
-        if (msg.ok === false && msg.error) {
-          setStatus(`error: ${msg.error}`);
-        }
-      } catch {}
+      if (typeof ev.data !== "string") {
+        const img = imageRef.current;
+        if (!img) return;
+        const old = img.src;
+        img.src = URL.createObjectURL(new Blob([ev.data], { type: "image/jpeg" }));
+        if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+        setHasVideo(true);
+        return;
+      }
+      const msg = JSON.parse(ev.data);
+      if (msg.ok === false) return setError(msg.error);
+      setView("live");
+      setData(msg);
+      setSamples((s) => [...s.slice(-(HISTORY - 1)), msg.distance_cm]);
     };
+    ws.onclose = () => {
+      if (viewRef.current !== ws) return;
+      viewRef.current = null;
+      setView("closed");
+      setHasVideo(false);
+      setData(null); // never show old readings as current
+    };
+  }
+
+  function openControl() {
+    if (controlRef.current) return;
+    setControl("connecting");
+    const ws = new WebSocket(WS_URL);
+    controlRef.current = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ token }));
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.ok === false) return setError(msg.error);
+      if (msg.msg === "control granted") {
+        setControl("live");
+        clearInterval(sendTimer.current);
+        // 20 messages a second; the server stops the car if they stop arriving
+        sendTimer.current = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(command.current));
+        }, 50);
+      }
+    };
+    ws.onclose = () => {
+      if (controlRef.current !== ws) return;
+      clearInterval(sendTimer.current);
+      controlRef.current = null;
+      setControl("closed");
+    };
+  }
+
+  function connect(e) {
+    e?.preventDefault();
+    setError("");
+    openView();
+    openControl();
   }
 
   function disconnect() {
-    stopSending();
-    if (wsRef.current) wsRef.current.close();
-    wsRef.current = null;
-    setConnected(false);
-    setStatus("disconnected");
+    clearInterval(sendTimer.current);
+    for (const ref of [controlRef, viewRef]) {
+      const ws = ref.current;
+      ref.current = null;
+      ws?.close();
+    }
+    setControl("closed");
+    setView("closed");
+    setData(null);
+    setHasVideo(false);
   }
 
-  // map joystick (x,y) -> steer/drive
-  useEffect(() => {
-    const newSteer = clamp(joy.x * 30, -30, 30);
-    const newDrive = clamp(-joy.y * 100, -100, 100); // up = forward
-    setSteer(Math.round(newSteer));
-    setDrive(Math.round(newDrive));
-  }, [joy]);
-
-  // joystick pointer handlers
-  function onPointerDown(e) {
-    e.preventDefault();
-    joyRef.current.setPointerCapture(e.pointerId);
-    setJoy((j) => ({ ...j, active: true }));
-    updateJoy(e);
+  function steerTo(x, y) {
+    command.current = { drive: Math.round(-y * 100) || 0, steer: Math.round(x * 30) || 0 };
+    setShown(command.current);
   }
 
-  function onPointerMove(e) {
-    if (!joy.active) return;
-    updateJoy(e);
-  }
+  const stopCm = data?.stop_cm ?? 25;
+  const s = status(data?.distance_cm ?? null, stopCm);
+  const connected = view === "live" || control === "live";
 
-  function onPointerUp() {
-    // snap to center
-    setJoy({ x: 0, y: 0, active: false });
-  }
-
-  function updateJoy(e) {
-    const rect = joyRef.current.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-
-    const dx = e.clientX - cx;
-    const dy = e.clientY - cy;
-
-    const maxR = Math.min(rect.width, rect.height) * 0.4;
-    const x = clamp(dx / maxR, -1, 1);
-    const y = clamp(dy / maxR, -1, 1);
-
-    setJoy({ x, y, active: true });
+  if (!connected) {
+    return (
+      <div className="app">
+        <form className="login" onSubmit={connect}>
+          <h1>PiCar-X</h1>
+          {/* lets the iPhone offer to remember the token */}
+          <input className="hidden-user" name="username" autoComplete="username" value="picarx" readOnly />
+          <input type="password" name="password" autoComplete="current-password"
+            placeholder="Access token" value={token} onChange={(e) => setToken(e.target.value)} />
+          <button className="primary" type="submit">
+            {view === "connecting" ? "Connecting…" : "Connect"}
+          </button>
+          {error && <div role="alert">■ {error}</div>}
+        </form>
+      </div>
+    );
   }
 
   return (
-    <div style={{ padding: 16, fontFamily: "system-ui" }}>
-      <h2>PicarX Controller</h2>
-
-      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <input
-          type="password"
-          placeholder="API token"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-        />
-        <button onClick={connect}>Connect</button>
+    <div className="app">
+      <header>
+        <span>{view === "live" ? "● Live" : "○ No data"}</span>
+        <span>{data?.battery_v ?? "–"} V</span>
+        <span>{data?.cpu_temp_c ?? "–"} °C</span>
+        <span className="spacer" />
         <button onClick={disconnect}>Disconnect</button>
-        <button onClick={() => { setDrive(0); setSteer(0); setJoy({ x: 0, y: 0, active: false }); }}>
-          Center
-        </button>
-        <div>Status: <b>{status}</b></div>
-      </div>
+      </header>
 
-      <div style={{ marginTop: 12 }}>
-        <div>Drive: <b>{drive}</b> | Steer: <b>{steer}</b></div>
-      </div>
+      <main>
+        <div className={tab === "drive" ? "drive" : "hidden"}>
+          <div className="video">
+            <img ref={imageRef} alt="Camera view from the car" className={hasVideo ? "" : "hidden"} />
+            {!hasVideo && <div className="empty">Waiting for camera</div>}
+            <div className="chip" style={{ color: s.color }}>
+              {s.icon} {data?.distance_cm == null ? "no echo" : `${data.distance_cm} cm`}
+            </div>
+            {data?.obstacle && <div className="blocked">■ Obstacle: forward is blocked</div>}
+          </div>
+          <div className="pad-area">
+            <Joystick disabled={control !== "live"} onChange={steerTo} />
+            {control === "live" ? (
+              <div className="readout">
+                <span>Drive {shown.drive}%</span>
+                <span>Steer {shown.steer}°</span>
+              </div>
+            ) : (
+              <>
+                <div role="alert">{error || "Not able to drive yet"}</div>
+                <button onClick={() => { setError(""); openControl(); }}>Try driving again</button>
+              </>
+            )}
+            {view === "closed" && <button onClick={openView}>Reconnect video</button>}
+          </div>
+        </div>
+        <div className={tab === "data" ? "" : "hidden"}>
+          <Dashboard data={data} samples={samples} />
+        </div>
+      </main>
 
-      <div
-        ref={joyRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        style={{
-          marginTop: 20,
-          width: 280,
-          height: 280,
-          borderRadius: 24,
-          border: "2px solid #999",
-          touchAction: "none",
-          position: "relative",
-          userSelect: "none",
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            left: "50%",
-            top: "50%",
-            width: 18,
-            height: 18,
-            borderRadius: 9,
-            transform: "translate(-50%, -50%)",
-            background: "#999",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            left: `calc(50% + ${joy.x * 110}px)`,
-            top: `calc(50% + ${joy.y * 110}px)`,
-            width: 70,
-            height: 70,
-            borderRadius: 18,
-            transform: "translate(-50%, -50%)",
-            background: connected ? "#4ade80" : "#f87171",
-            opacity: 0.9,
-          }}
-        />
-      </div>
-
-      <p style={{ marginTop: 16, opacity: 0.8 }}>
-        Tip: if you disconnect or your phone sleeps, the robot auto-stops (deadman).
-      </p>
-
-      <Dashboard token={token} />
+      <nav role="tablist">
+        {["drive", "data"].map((name) => (
+          <button key={name} role="tab" aria-selected={tab === name}
+            onClick={() => { steerTo(0, 0); setTab(name); }}>
+            {name === "drive" ? "Drive" : "Data"}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
