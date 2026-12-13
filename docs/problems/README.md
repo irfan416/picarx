@@ -8,9 +8,9 @@ Copy [TEMPLATE.md](TEMPLATE.md), take the next number and add a row here.
 | [0001](0001-ssh-timeouts.md) | SSH connection timeouts | Network | Verified |
 | [0002](0002-pi-github-access.md) | Pi had no GitHub access of its own | Delivery | Verified |
 | [0003](0003-http-drive-never-stops.md) | HTTP drive command never stopped | Safety | Fixed, not verified on the car |
-| [0004](0004-interrupt-leaves-motors-running.md) | Interrupting the command line left motors running | Safety | Fixed, not verified on the car |
+| [0004](0004-interrupt-leaves-motors-running.md) | Interrupting the command line left motors running | Safety | Verified |
 | [0005](0005-nan-bypasses-limits.md) | Invalid numbers passed the speed limits | Safety | Verified in tests |
-| [0006](0006-no-emergency-stop.md) | No working emergency stop | Safety | Fixed, not verified on the car |
+| [0006](0006-no-emergency-stop.md) | No working emergency stop | Safety | Verified |
 | [0007](0007-no-api-authentication.md) | Anyone on the network could drive the car | Security | Verified in tests |
 | [0008](0008-motor-channels-swapped.md) | Left and right motor channels swapped | Hardware | Fixed, not verified on the car |
 | [0009](0009-web-connection-bugs.md) | Web page lockout and old address | Web | Fixed, not verified on the car |
@@ -21,3 +21,4 @@ Copy [TEMPLATE.md](TEMPLATE.md), take the next number and add a row here.
 | [0014](0014-server-crash-motors-keep-running.md) | Motors can keep running if the server dies | Safety | Open |
 | [0015](0015-repository-hygiene.md) | Compiled programs and ignore typos in the repository | Repository | Verified |
 | [0016](0016-pi-unreachable.md) | Pi unreachable while its light is green | Network | Verified for a clean reboot |
+| [0017](0017-estop-fails-while-driving.md) | Emergency stop failed while another program was driving | Safety | Verified |

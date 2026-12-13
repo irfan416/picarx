@@ -14,4 +14,5 @@ No visible effect while both wheels get the same speed.
 Left is 13, right is 12.
 
 ## Verification
-Fake-hardware tests only.
+On the car (2026-12-13), `drive 20` spun both rear wheels forward and `drive -20` both backward, stopping after 2 s. `drive 35` and `drive 50` also ran evenly and stopped. Equal speeds cannot show whether left and right are swapped.
+

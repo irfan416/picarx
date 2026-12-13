@@ -11,6 +11,7 @@
 int fake_fds[64];
 int fake_fd_count = 0;
 int fake_reset_pulses = 0;
+int fake_dir_busy = 0;
 
 int i2c_open_bus(const char *bus_path) {
     (void)bus_path;
@@ -50,6 +51,7 @@ struct gpiod_line_request *gpiod_chip_request_lines(struct gpiod_chip *chip,
                                                     struct gpiod_request_config *r,
                                                     struct gpiod_line_config *l) {
     (void)chip; (void)r; (void)l;
+    if (fake_dir_busy && pending_offset != 5) return NULL;   /* motor pins in use */
     if (pending_offset == 5) fake_reset_pulses++;
     return (void *)&dummy;
 }

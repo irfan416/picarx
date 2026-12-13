@@ -58,6 +58,15 @@ int main(void) {
     unlink(LOG);
 
     CHECK(control_drive(50) == -1);          // refused before init
+    /* Another program is driving: init fails, emergency stop must still reset */
+    fake_dir_busy = 1;
+    CHECK(control_init() == -1);
+    CHECK(control_estop() == 0);
+    CHECK(fake_reset_pulses == 1);
+    control_close();
+    fake_dir_busy = 0;
+    fake_reset_pulses = 0;
+
     CHECK(control_init() == 0);
     CHECK(last_value(0x21) == 1278);          // tilt 0 is servo -20 degrees
     CHECK(last_value(0x20) == 1389);          // steering 0 is servo -10 degrees

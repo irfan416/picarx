@@ -1,6 +1,6 @@
 # P-0006: No working emergency stop
 
-- **Status:** Fixed, not verified on the car
+- **Status:** Verified
 - **Area:** Safety
 - **Found:** 2026-12-12, code review
 
@@ -14,4 +14,5 @@ Placeholder code; then startup failing before the reset was reached.
 Reset the HAT microcontroller through GPIO 5, including when startup fails. A failed stop does this automatically.
 
 ## Verification
-Fake hardware only. The reset line has not been tried.
+On the car (2026-12-13) a HAT reset through `estop` stopped spinning wheels. See [P-0017](0017-estop-fails-while-driving.md).
+

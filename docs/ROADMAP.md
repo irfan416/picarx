@@ -10,7 +10,7 @@ with observability that shows how reliably it does it.
 - [x] Servos calibrated on the car
 - [ ] Motor and safety tests on the car, wheels off the ground
 - [x] Commit and push the code
-- [ ] Deploy to the Pi after the car tests
+- [x] Deploy to the Pi (built, fake-hardware tests passed)
 
 ## 2. Measure it
 - [ ] Record battery voltage, under-voltage flags and CPU temperature

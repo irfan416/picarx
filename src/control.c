@@ -219,12 +219,14 @@ void control_set_cam_pan_trim(float deg)  { g_cam_pan_trim = deg; }
 void control_set_cam_tilt_trim(float deg) { g_cam_tilt_trim = deg; }
 
 int control_estop(void) {
-    if (g_pwm.fd < 0) return -1;
+    // Only the reset pin is needed, so this also works when control_init() failed
+    // because another program is driving and holds the motor pins.
+    if (!g_chip) g_chip = gpiod_chip_open("/dev/gpiochip0");
 
     int rc = reset_mcu();
 
     // The reset loses the timer settings, so restore them before any later drive
-    if (configure_timers() != 0 || set_motor_pulses(0) != 0) rc = -1;
+    if (g_pwm.fd >= 0 && (configure_timers() != 0 || set_motor_pulses(0) != 0)) rc = -1;
     return rc;
 }
 
