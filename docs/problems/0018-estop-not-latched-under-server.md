@@ -1,6 +1,6 @@
 # P-0018: Emergency stop does not hold while the web server keeps driving
 
-- **Status:** Open
+- **Status:** Fixed, not verified on the car
 - **Area:** Safety
 - **Found:** 2026-12-13, planning the web joystick test (from reading the code)
 
@@ -13,7 +13,9 @@ drive commands and the server keeps applying them.
 "stopped" state.
 
 ## Fix
-Pending. Idea: an emergency stop the server latches until the client reconnects.
+`estop` now creates `/tmp/picarx.estop` before resetting the HAT, and `control_drive`
+refuses to move while it exists, in every program. `picarx_ctl clear` removes it.
+A reboot also clears it.
 
 ## Verification
-Pending. Until then: release the stick, then stop the server with Ctrl+C.
+Fake-hardware tests pass. Still to test on the car with the web server running.

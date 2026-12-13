@@ -13,12 +13,13 @@ static void usage(const char *prog) {
         "  %s cam <pan_deg> <tilt_deg> [seconds]\n"
         "  %s stop\n"
         "  %s estop\n"
+        "  %s clear              (allow driving after estop)\n"
         "\n"
         "Examples:\n"
         "  %s drive 15 2\n"
         "  %s steer 20 2\n"
         "  %s cam 30 0 2\n",
-        prog, prog, prog, prog, prog, prog, prog, prog
+        prog, prog, prog, prog, prog, prog, prog, prog, prog
     );
 }
 
@@ -80,6 +81,13 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         usage(argv[0]);
         return 1;
+    }
+
+    // Needs no hardware, and must work while another program holds the pins
+    if (strcmp(argv[1], "clear") == 0) {
+        if (control_estop_clear() != 0) { perror("clear"); return 1; }
+        printf("E-STOP cleared\n");
+        return 0;
     }
 
     safety_install_handlers();

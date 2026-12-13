@@ -58,6 +58,9 @@ int main(void) {
     unlink(LOG);
 
     CHECK(control_drive(50) == -1);          // refused before init
+    setenv("PICARX_ESTOP_FILE", "build/test.estop", 1);
+    CHECK(control_estop_clear() == 0);
+
     /* Another program is driving: init fails, emergency stop must still reset */
     fake_dir_busy = 1;
     CHECK(control_init() == -1);
@@ -65,6 +68,8 @@ int main(void) {
     CHECK(fake_reset_pulses == 1);
     control_close();
     fake_dir_busy = 0;
+    CHECK(control_estop_active());
+    CHECK(control_estop_clear() == 0);
     fake_reset_pulses = 0;
 
     CHECK(control_init() == 0);
@@ -91,12 +96,22 @@ int main(void) {
     CHECK(last_value(REG_LEFT) == 0 && last_value(REG_RIGHT) == 0);
     CHECK(fake_reset_pulses == 0);
 
+    /* Emergency stop stays on until it is cleared */
+    CHECK(control_estop() == 0);
+    CHECK(control_drive(30) == -1);
+    CHECK(last_value(REG_LEFT) == 0 && last_value(REG_RIGHT) == 0);
+    CHECK(control_drive(0) == 0);
+    CHECK(control_estop_clear() == 0);
+    CHECK(control_drive(30) == 0);
+    CHECK(control_stop() == 0);
+
     /* Make every write fail: stop must report it and reset the HAT */
     int full = open("/dev/full", O_WRONLY);
     for (int i = 0; i < fake_fd_count; i++) dup2(full, fake_fds[i]);
     CHECK(control_drive(30) == -1);
     fake_reset_pulses = 0;
     CHECK(control_stop() == -1);
+    CHECK(!control_estop_active());          // a write fault does not latch
     CHECK(fake_reset_pulses == 1);
     control_close();
 

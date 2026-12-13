@@ -22,5 +22,5 @@ Copy [TEMPLATE.md](TEMPLATE.md), take the next number and add a row here.
 | [0015](0015-repository-hygiene.md) | Compiled programs and ignore typos in the repository | Repository | Verified |
 | [0016](0016-pi-unreachable.md) | Pi unreachable while its light is green | Network | Verified for a clean reboot |
 | [0017](0017-estop-fails-while-driving.md) | Emergency stop failed while another program was driving | Safety | Verified |
-| [0018](0018-estop-not-latched-under-server.md) | Emergency stop does not hold while the web server keeps driving | Safety | Open |
+| [0018](0018-estop-not-latched-under-server.md) | Emergency stop does not hold while the web server keeps driving | Safety | Fixed, not verified on the car |
 | [0019](0019-server-log-flood.md) | Server logs every joystick message | Observability | Open |

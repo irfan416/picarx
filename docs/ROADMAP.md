@@ -37,6 +37,28 @@ Done when: one dashboard answers "is the car healthy?"
 - [ ] Stop before an obstacle
 - [ ] Tune it using the recorded data
 
+## 6. See what the car sees
+- [ ] Live camera view on the web page (OV5647, detected)
+- [ ] Show the distance ahead next to the video
+
+## 7. Recognise things
+- [ ] Run a ready-made object detection model on the Pi and draw boxes on the video
+- [ ] Measure frames per second, temperature and power while it runs
+
+## 8. Train our own network
+- [ ] Save labelled pictures from the car
+- [ ] Train on a PC or in the cloud, run the result on the Pi
+- [ ] Compare it with the ready-made model on pictures it has not seen
+
+## Order
+1. Distance sensor and automatic stop (step 5), since it protects everything after it
+2. Camera view (6)
+3. Dashboard (2 and 3)
+4. Detection (7), then training (8)
+
+Limits: the distance sensor is assumed to be fixed, facing forward. It cannot see
+to the sides or sweep like a radar, and can miss soft or angled surfaces.
+
 ## Later
 CI on GitHub, encrypted connection, service that stops the motors if the server
 dies, line following, camera.

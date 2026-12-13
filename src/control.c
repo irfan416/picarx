@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <gpiod.h>
@@ -218,7 +220,19 @@ void control_set_steer_trim(float deg)     { g_steer_trim = deg; }
 void control_set_cam_pan_trim(float deg)  { g_cam_pan_trim = deg; }
 void control_set_cam_tilt_trim(float deg) { g_cam_tilt_trim = deg; }
 
-int control_estop(void) {
+// The latch is a file, so an emergency stop from one program also holds in others
+static const char *estop_file(void) {
+    const char *path = getenv("PICARX_ESTOP_FILE");
+    return path ? path : "/tmp/picarx.estop";
+}
+
+int control_estop_active(void) { return access(estop_file(), F_OK) == 0; }
+
+int control_estop_clear(void) {
+    return (unlink(estop_file()) == 0 || errno == ENOENT) ? 0 : -1;
+}
+
+static int hat_reset(void) {
     // Only the reset pin is needed, so this also works when control_init() failed
     // because another program is driving and holds the motor pins.
     if (!g_chip) g_chip = gpiod_chip_open("/dev/gpiochip0");
@@ -230,12 +244,21 @@ int control_estop(void) {
     return rc;
 }
 
+int control_estop(void) {
+    // Latch first, so another program cannot restart the motors after the reset
+    int fd = open(estop_file(), O_CREAT | O_WRONLY, 0644);
+    if (fd >= 0) close(fd);
+
+    int rc = hat_reset();
+    return (fd >= 0 && rc == 0) ? 0 : -1;
+}
+
 int control_stop(void) {
     if (g_pwm.fd < 0) return -1;
     if (set_motor_pulses(0) == 0) return 0;
 
     fprintf(stderr, "stop write failed, resetting the HAT\n");
-    control_estop();
+    hat_reset();   // a write fault resets the HAT but does not latch
     return -1;
 }
 
@@ -243,6 +266,10 @@ int control_drive(float speed_percent) {
     if (!g_req || g_pwm.fd < 0) return -1;
 
     float sp = clampf(speed_percent, -100.0f, 100.0f);
+    if (sp != 0.0f && control_estop_active()) {
+        fprintf(stderr, "emergency stop is active: run picarx_ctl clear\n");
+        return -1;
+    }
     int rc;
 
     if (sp >= 0) {
