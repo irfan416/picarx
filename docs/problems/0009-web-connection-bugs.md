@@ -5,7 +5,7 @@
 - **Found:** 2026-12-12, code review
 
 ## Symptom
-Clicking Connect twice could lock out control. The page pointed to 192.168.2.132.
+Clicking Connect twice could lock out control. The page pointed to the old address.
 
 ## Cause
 Only an open socket was checked; the address was hardcoded.

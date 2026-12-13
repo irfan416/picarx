@@ -26,3 +26,4 @@ Copy [TEMPLATE.md](TEMPLATE.md), take the next number and add a row here.
 | [0019](0019-server-log-flood.md) | Server logs every joystick message | Observability | Fixed, not verified on the car |
 | [0020](0020-ultrasound-intermittent-no-echo.md) | Ultrasound sometimes returns no echo | Hardware | Open |
 | [0021](0021-history-cannot-load.md) | History tab cannot load | Web | Open |
+| [0022](0022-personal-details-in-history.md) | Personal details before going public | Repository | Fixed |
